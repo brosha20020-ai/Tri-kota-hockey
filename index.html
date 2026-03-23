@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Три Кота: Хоккей Профи</title>
+    <style>
+        body { 
+            background: #f1c40f; 
+            margin: 0; 
+            font-family: 'Arial Black', sans-serif; 
+            overflow: hidden; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+            touch-action: none; 
+        }
+        #game-wrapper { 
+            position: relative; 
+            width: 95vw; 
+            max-width: 800px; 
+            aspect-ratio: 800 / 450;
+            background: #fff; 
+            border: 4px solid #fff; 
+            border-radius: 20px; 
+            box-shadow: 0 0 30px rgba(0,0,0,0.3);
+        }
+        canvas { 
+            display: block; 
+            background: #e3f2fd; 
+            border-radius: 16px; 
+            width: 100%; 
+            height: 100%;
+        }
+        #menu-btn {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 100;
+            background: #ff9800;
+            color: white;
+            border: 2px solid #fff;
+            padding: 8px 15px;
+            border-radius: 10px;
+            font-family: inherit;
+            display: none;
+        }
+        #main-menu { 
+            position: absolute; 
+            top: 0; left: 0; width: 100%; height: 100%; 
+            background: #f1c40f; 
+            z-index: 200; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            border-radius: 16px; 
+        }
+        .profile-card { 
+            background: white; 
+            padding: 20px; 
+            border-radius: 20px; 
+            border: 5px solid #ff5722; 
+            text-align: center; 
+            width: 80%;
+            max-width: 320px;
+        }
+        .avatar-box { width: 90px; height: 90px; margin: 0 auto 10px; border: 4px solid #f1c40f; border-radius: 50%; overflow: hidden; }
+        .avatar-box img { width: 100%; height: auto; }
+        .stats { display: flex; justify-content: space-around; color: #d32f2f; font-size: 16px; margin: 10px 0; }
+        .elo-val { font-size: 32px; color: #d32f2f; margin-bottom: 15px; }
+        .play-btn { background: #4caf50; color: white; border: none; padding: 12px 30px; font-size: 20px; border-radius: 50px; cursor: pointer; border-bottom: 4px solid #2e7d32; }
+        #goal-msg { 
+            display: none; 
+            position: absolute; 
+            top: 50%; left: 50%; 
+            transform: translate(-50%, -50%); 
+            background: #2196f3; 
+            color: white; 
+            padding: 20px 40px; 
+            border-radius: 20px; 
+            font-size: 32px; 
+            z-index: 150; 
+            border: 4px solid #fff; 
+        }
+    </style>
+</head>
+<body>
+<div id="game-wrapper">
+    <audio id="bgMusic" loop><source src="https://www.soundboard.com/handler/DownLoadTrack.ashx?cliptoken=645b7365-728b-4a55-837c-1f5be562f01f" type="audio/mpeg"></audio>
+    <button id="menu-btn" onclick="pauseGame()">МЕНЮ</button>
+    <div id="main-menu">
+        <div class="profile-card">
+            <div class="avatar-box"><img src="https://images.genius.com/8693655a0f22b7d1cb0853c4439cf91d.474x600x1.png"></div>
+            <h2 style="margin:0; font-size: 20px;">wonderful</h2>
+            <div class="stats"><div>ИГР<br><span id="m-games">0</span></div><div>ПОБЕД<br><span id="m-wins">0</span></div></div>
+            <div class="elo-val">ЭЛО: <span id="m-elo">0</span></div>
+            <button class="play-btn"
+onclick="startGame()">ИГРАТЬ</button>
+        </div>
+    </div>
+    <div id="goal-msg">ГООООЛ!</div>
+    <canvas id="hockey" width="800" height="450"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById('hockey');
+    const ctx = canvas.getContext('2d');
+    const bgMusic = document.getElementById('bgMusic');
+    
+    const imgPlayer = new Image(); imgPlayer.src = 'https://images.genius.com/8693655a0f22b7d1cb0853c4439cf91d.474x600x1.png';
+    const imgBot = new Image(); imgBot.src = 'https://avatars.mds.yandex.net/i?id=833b0711744bcc72688603f515ba28ba_l-6903367-images-thumbs&n=13';
+
+    let stats = JSON.parse(localStorage.getItem('cats_hockey_final')) || { elo: 0, games: 0, wins: 0 };
+    let isPlaying = false, score = { p: 0, b: 0 };
+    let puck = { x: 400, y: 225, vx: 0, vy: 0, r: 18 };
+    let player = { x: 150, y: 225, r: 40, vx: 0, vy: 0 };
+    let bot = { x: 650, y: 225, r: 40, vx: 0, vy: 0 };
+    let botActive = false;
+    const goalSize = 145, cornerR = 50, goalDepth = 30;
+
+    function updateMenu() {
+        document.getElementById('m-elo').innerText = stats.elo;
+        document.getElementById('m-games').innerText = stats.games;
+        document.getElementById('m-wins').innerText = stats.wins;
+    }
+    updateMenu();
+
+    function startGame() { 
+        document.getElementById('main-menu').style.display = 'none'; 
+        document.getElementById('menu-btn').style.display = 'block';
+        isPlaying = true; 
+        botActive = false;
+        bgMusic.play().catch(()=>{}); 
+    }
+
+    function pauseGame() {
+        isPlaying = false;
+        updateMenu();
+        document.getElementById('main-menu').style.display = 'flex';
+        document.getElementById('menu-btn').style.display = 'none';
+    }
+
+    function handleMove(e) {
+        if (!isPlaying) return;
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        
+        const targetX = (clientX - rect.left) * scaleX;
+        const targetY = (clientY - rect.top) * scaleY;
+
+        player.vx = (targetX - player.x) * 0.6;
+        player.vy = (targetY - player.y) * 0.6;
+        player.x = targetX;
+        player.y = targetY;
+
+        player.x = Math.max(player.r, Math.min(400 - player.r, player.x));
+        player.y = Math.max(player.r, Math.min(450 - player.r, player.y));
+    }
+
+    canvas.addEventListener('mousemove', handleMove);
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); handleMove(e); }, { passive: false });
+
+    function checkCollision(obj, isBot) {
+        let dx = puck.x - obj.x, dy = puck.y - obj.y, dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist < obj.r + puck.r) {
+            if (!isBot) botActive = true;
+            let angle = Math.atan2(dy, dx), force = isBot ? 11 : 13;
+            puck.vx = Math.cos(angle) * force + (obj.vx * 0.5);
+            puck.vy = Math.sin(angle) * force + (obj.vy * 0.5);
+            puck.x = obj.x + Math.cos(angle) * (obj.r + puck.r + 3);
+            puck.y = obj.y + Math.sin(angle) * (obj.r + puck.r + 3);
+        }
+    }
+
+    function handleBorders() {
+        const corners = [{x: cornerR, y: cornerR}, {x: 800-cornerR, y: cornerR}, {x: cornerR, y: 450-cornerR}, {x: 800-cornerR, y: 450-cornerR}];
+        corners.forEach(c => {
+            let dx = puck.x - c.x, dy = puck.y - c.y, dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist > cornerR - puck.r && ((c.x < 400 && puck.x < c.x) || (c.x > 400 && puck.x > c.x)) && ((c.y < 225 && puck.y < c.y) || (c.y > 225 && puck.y > c.y))) {
+                let angle = Math.atan2(dy, dx);
+                puck.vx = -Math.cos(angle) * 10; puck.vy = -Math.sin(angle) * 10;
+                puck.x = c.x + Math.cos(angle) * (cornerR - puck.r - 2);
+                puck.y = c.y + Math.sin(angle) * (cornerR - puck.r - 2);
+            }
+        });
+
+        if (puck.y < puck.r) { puck.y = puck.r; puck.vy = Math.abs(puck.vy) * 0.9; }
+        if (puck.y > 450 - puck.r) { puck.y = 450 - puck.r; puck.vy = -Math.abs(puck.vy) * 0.9; }
+        
+        let gT = (450 - goalSize) / 2, gB = (450 + goalSize) / 2;
+        if (puck.y > gT && puck.y < gB) {
+            if (puck.x < -puck.r) handleGoal('bot');
+            if (puck.x > 800 + puck.r) handleGoal('player');
+        } else {
+            if (puck.x < puck.r) { puck.x = puck.r; puck.vx = Math.abs(puck.vx) * 0.9; }
+            if (puck.x > 800 - puck.r) { puck.x = 800 - puck.r; puck.vx = -Math.abs(puck.vx) * 0.9; }
+        }
+    }
+
+    function update() {
+        if (isPlaying) {
+            puck.vx *= 0.992; puck.vy *= 0.992;
+            puck.x += puck.vx; puck.y += puck.vy;
+            handleBorders();
+
+            let targetX = 650, targetY = 225;
+            if (botActive) {
+                if (puck.x < 400) { targetX = 650; targetY = puck.y; } 
+                else {
+                    if (puck.x > bot.x) { targetX = puck.x + 60; targetY = puck.y > 225 ? puck.y - 80 : puck.y + 80; }
+                    else { targetX = puck.x; targetY = puck.y; }
+                }
+            }
+            bot.x += (targetX - bot.x) * 0.06;
+            bot.y += (targetY - bot.y) * 0.06;
+            bot.x = Math.max(420, Math.min(780, bot.x));
+            bot.y = Math.max(20, Math.min(430, bot.y));
+
+            checkCollision(player, false);
+            checkCollision(bot, true);
+        }
+        draw();
+        requestAnimationFrame(update);
+    }
+
+    function handleGoal(who) {
+        isPlaying = false;
+        botActive = false;
+        if (who === 'player') score.p++; else score.b++;
+        document.getElementById('goal-msg').style.display = 'block';
+        setTimeout(() => {
+            document.getElementById('goal-msg').style.display = 'none';
+            puck = { x: 400, y: 225, vx: 0, vy: 0, r: 18 };
+            if (score.p >= 5 || score.b >= 5) {
+                stats.games++; 
+                if (score.p >= 5) { stats.wins++; stats.elo += 35; } 
+                else { stats.elo = Math.max(0, stats.elo - 5); }
+                localStorage.setItem('cats_hockey_final', JSON.stringify(stats));
+                score = { p: 0, b: 0 }; 
+                pauseGame();
+            } else {
+                isPlaying = true;
+            }
+        }, 1200);
+    }
+
+    function draw() {
+        ctx.clearRect(0,0,800,450);
+        let gT = (450 - goalSize) / 2;
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "#ff5252"; ctx.strokeRect(-goalDepth, gT, goalDepth, goalSize);
+        ctx.strokeStyle = "#448aff"; ctx.strokeRect(800, gT, goalDepth, goalSize);
+        ctx.beginPath(); ctx.moveTo(400,0); ctx.lineTo(400,450); ctx.strokeStyle = "rgba(0,0,0,0.1)"; ctx.stroke();
+        ctx.font = "28px Arial Black"; ctx.fillStyle = "#333"; ctx.fillText(`${score.p} : ${score.b}`, 370, 40);
+        
+        ctx.save(); ctx.beginPath(); ctx.arc(player.x, player.y, player.r, 0, Math.PI*2); ctx.clip(); ctx.drawImage(imgPlayer, player.x-player.r, player.y-player.r, 80, 80); ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.arc(bot.x, bot.y, bot.r, 0, Math.PI*2); ctx.clip(); ctx.drawImage(imgBot, bot.x-bot.r, bot.y-bot.r, 80, 80); ctx.restore();
+        
+        ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(puck.x, puck.y, puck.r, 0, Math.PI*2); ctx.fill();
+    }
+    update();
+</script>
+</body>
+</html>
+
